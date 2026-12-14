@@ -1,0 +1,12 @@
+# Arduino build outputs
+build/
+*.hex
+*.elf
+*.bin
+*.eep
+
+# Python / Editor / OS
+__pycache__/
+.DS_Store
+.vscode/
+*~

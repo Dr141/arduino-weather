@@ -1,0 +1,577 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Estação Meteorológica Inteligente — Arduino Uno</title>
+  <style>
+    :root {
+      --bg: #080d16;
+      --card: #0f1726;
+      --border: #1e2d47;
+      --temp: #ff8c38;
+      --hum: #2ec4ff;
+      --heat: #ff5470;
+      --pir: #19e68c;
+      --text: #e6f0ff;
+      --muted: #7f95b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(circle at 20% 10%, #122038 0%, var(--bg) 70%);
+      color: var(--text);
+      font-family: "Inter", "Segoe UI", system-ui, sans-serif;
+      min-height: 100vh;
+      transition: filter 0.7s ease, opacity 0.7s ease;
+    }
+    body.eco-dim {
+      filter: brightness(0.32);
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 15px 24px;
+      background: rgba(11, 18, 31, 0.9);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 1.15rem;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+    }
+    .badges { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+    .pill {
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .pill.online { border-color: #1c7c54; color: var(--pir); background: rgba(25, 230, 140, 0.1); }
+    .pill.offline { border-color: #7a5215; color: #ffb74d; background: rgba(255, 183, 77, 0.12); }
+    .pill.alarm {
+      border-color: #ff385c;
+      background: rgba(255, 56, 92, 0.25);
+      color: #ff99aa;
+      animation: pulse 0.55s infinite alternate;
+    }
+    @keyframes pulse {
+      from { box-shadow: 0 0 4px rgba(255, 56, 92, 0.3); }
+      to   { box-shadow: 0 0 18px rgba(255, 56, 92, 0.95); }
+    }
+
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+    }
+    @media (max-width: 1024px) {
+      .cards-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 600px) {
+      .cards-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 18px;
+      position: relative;
+      overflow: hidden;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    }
+    .card-label {
+      font-size: 0.76rem;
+      text-transform: uppercase;
+      letter-spacing: 1.1px;
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .big-val {
+      font-size: 2.45rem;
+      font-weight: 800;
+      margin: 10px 0 6px;
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+    }
+    .big-val span.unit { font-size: 1.15rem; font-weight: 600; opacity: 0.8; }
+    .sub-info { font-size: 0.82rem; color: var(--muted); }
+    .bar-track {
+      margin-top: 12px;
+      height: 7px;
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 99px;
+      transition: width 0.45s ease;
+    }
+
+    .mid-grid {
+      display: grid;
+      grid-template-columns: 1fr 340px;
+      gap: 16px;
+    }
+    @media (max-width: 980px) {
+      .mid-grid { grid-template-columns: 1fr; }
+    }
+
+    canvas {
+      width: 100%;
+      height: 300px;
+      display: block;
+      margin-top: 10px;
+    }
+
+    .controls-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 12px;
+    }
+    button {
+      background: rgba(46, 196, 255, 0.1);
+      color: var(--text);
+      border: 1px solid #28466e;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s;
+      text-align: left;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    button:hover { border-color: var(--hum); background: rgba(46, 196, 255, 0.18); }
+    button.active {
+      background: rgba(25, 230, 140, 0.18);
+      border-color: var(--pir);
+      color: #a8ffda;
+    }
+    button.danger.active {
+      background: rgba(255, 56, 92, 0.22);
+      border-color: #ff385c;
+      color: #ffb3c0;
+    }
+    .log-box {
+      margin-top: 12px;
+      max-height: 155px;
+      overflow-y: auto;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.74rem;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      color: #9cb3d6;
+    }
+    .warn-banner {
+      display: none;
+      background: rgba(255, 176, 0, 0.14);
+      border: 1px solid #b37800;
+      color: #ffd37a;
+      padding: 10px 15px;
+      border-radius: 10px;
+      font-size: 0.85rem;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">⛅ Estação Meteorológica & Presença Inteligente <span style="color:var(--muted);font-weight:400;font-size:0.9rem;">// Arduino Uno</span></div>
+    <div class="badges">
+      <div id="dhtBadge" class="pill">DHT11: AGUARDANDO</div>
+      <div id="alarmBadge" class="pill" style="display:none;">🚨 INTRUSO DETECTADO!</div>
+      <div id="connBadge" class="pill offline">CONECTANDO USB...</div>
+    </div>
+  </header>
+
+  <div class="container">
+    <div id="dhtWarn" class="warn-banner">
+      ⚠️ <b>Sem resposta do sensor DHT11 (TIMEOUT):</b> Confira se o pino 1 (esquerda da grade azul) está no <b>5V</b>, pino 2 no <b>D2</b> e pino 4 (direita) no <b>GND</b>.
+    </div>
+
+    <section class="cards-grid">
+      <div class="card">
+        <div class="card-label">🌡️ Temperatura Atual</div>
+        <div class="big-val" style="color:var(--temp);">
+          <span id="valTemp">--.-</span><span class="unit">°C</span>
+        </div>
+        <div class="sub-info" id="subTemp">Mín: --°C  •  Máx: --°C</div>
+        <div class="bar-track"><div id="barTemp" class="bar-fill" style="background:var(--temp);"></div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">💧 Umidade Relativa</div>
+        <div class="big-val" style="color:var(--hum);">
+          <span id="valHum">--</span><span class="unit">%</span>
+        </div>
+        <div class="sub-info" id="subDew">Ponto de Orvalho: --.- °C</div>
+        <div class="bar-track"><div id="barHum" class="bar-fill" style="background:var(--hum);"></div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">🔥 Sensação & Conforto</div>
+        <div class="big-val" style="color:var(--heat);">
+          <span id="valHeat">--.-</span><span class="unit">°C</span>
+        </div>
+        <div class="sub-info" id="subComfort">Analisando clima do ambiente...</div>
+        <div class="bar-track"><div id="barHeat" class="bar-fill" style="background:var(--heat);"></div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-label">👤 Sensor de Presença (PIR)</div>
+        <div class="big-val" id="valPir" style="color:var(--pir); font-size:1.65rem; margin-top:16px;">
+          AGUARDANDO
+        </div>
+        <div class="sub-info" id="subPir">Movimentos: 0  •  Ocioso: 0s</div>
+        <div class="bar-track"><div id="barPir" class="bar-fill" style="background:var(--pir);"></div></div>
+      </div>
+    </section>
+
+    <section class="mid-grid">
+      <div class="card">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+          <div class="card-label">📈 Histórico em Tempo Real (Temperatura °C × Umidade % + Presença)</div>
+          <div style="font-size:0.76rem; color:var(--muted);">
+            <span style="color:var(--temp);">● Temp (°C)</span> &nbsp;
+            <span style="color:var(--hum);">● Umidade (%)</span> &nbsp;
+            <span style="color:var(--pir);">▮ Movimento PIR</span>
+          </div>
+        </div>
+        <canvas id="chartCanvas" width="860" height="300"></canvas>
+      </div>
+
+      <div class="card">
+        <div class="card-label">⚙️ Automação Inteligente</div>
+        <div class="controls-stack">
+          <button id="btnEco" onclick="toggleEco()">
+            <span>🌙 Modo Eco-Tela (apaga sem presença >20s)</span>
+            <b id="lblEco">OFF</b>
+          </button>
+          <button id="btnSentry" class="danger" onclick="toggleSentry()">
+            <span>🛡️ Modo Sentinela (Alarme PIR)</span>
+            <b id="lblSentry">OFF</b>
+          </button>
+          <button id="btnAudio" onclick="toggleSound()">
+            <span>🔊 Alerta Sonoro no Navegador</span>
+            <b id="lblAudio">OFF</b>
+          </button>
+          <button onclick="downloadCsv()">
+            <span>📥 Baixar Histórico CSV</span>
+            <b>CSV</b>
+          </button>
+        </div>
+
+        <div class="card-label" style="margin-top:16px;">📋 Eventos da Estação</div>
+        <div id="eventLog" class="log-box">
+          <div>Iniciando telemetria da estação...</div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("chartCanvas");
+    const ctx = canvas.getContext("2d");
+
+    const history = []; // { ts, timeStr, temp, hum, heat, dew, pir }
+    const MAX_POINTS = 120;
+
+    let minTemp = null, maxTemp = null;
+    let ecoEnabled = false;
+    let sentryArmed = false;
+    let audioEnabled = false;
+    let audioCtx = null;
+    let lastPir = null;
+    let lastSirenMs = 0;
+
+    function addLog(msg) {
+      const box = document.getElementById("eventLog");
+      const row = document.createElement("div");
+      row.textContent = `[${new Date().toLocaleTimeString("pt-BR")}] ${msg}`;
+      box.prepend(row);
+      while (box.children.length > 25) box.removeChild(box.lastChild);
+    }
+
+    async function sendCmd(cmd) {
+      try {
+        await fetch("/api/cmd", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cmd })
+        });
+      } catch (e) {}
+    }
+
+    function toggleEco() {
+      ecoEnabled = !ecoEnabled;
+      document.getElementById("btnEco").classList.toggle("active", ecoEnabled);
+      document.getElementById("lblEco").textContent = ecoEnabled ? "ON" : "OFF";
+      if (!ecoEnabled) document.body.classList.remove("eco-dim");
+      addLog(ecoEnabled ? "Modo Eco-Tela ativado (20s sem movimento)" : "Modo Eco-Tela desativado");
+    }
+
+    function toggleSentry() {
+      sentryArmed = !sentryArmed;
+      sendCmd(sentryArmed ? "ARM 1" : "ARM 0");
+      addLog(sentryArmed ? "Modo Sentinela ARMADO" : "Modo Sentinela DESARMADO");
+    }
+
+    function toggleSound() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      audioEnabled = !audioEnabled;
+      document.getElementById("btnAudio").classList.toggle("active", audioEnabled);
+      document.getElementById("lblAudio").textContent = audioEnabled ? "ON" : "OFF";
+      if (audioEnabled) playBeep(880, 0.08);
+    }
+
+    function playBeep(freq, dur) {
+      if (!audioEnabled || !audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now);
+      g.gain.setValueAtTime(0.1, now);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    }
+
+    function classifyComfort(t, h) {
+      if (h < 35) return "🌵 Ar Seco — Recomenda-se hidratação";
+      if (t < 18) return "❄️ Clima Fresco / Frio";
+      if (t <= 26.5 && h >= 35 && h <= 68) return "✅ Conforto Térmico Ideal";
+      if (t <= 28.5 && h > 68) return "💦 Clima Úmido";
+      if (t > 28.5 && h > 65) return "🥵 Quente e Abafado";
+      return "☀️ Clima Quente";
+    }
+
+    function downloadCsv() {
+      const lines = ["horario,temperatura_c,umidade_pct,sensacao_c,orvalho_c,presenca_pir"];
+      history.forEach((p) => {
+        lines.push(`${p.timeStr},${p.temp ?? ""},${p.hum ?? ""},${p.heat ?? ""},${p.dew ?? ""},${p.pir ? 1 : 0}`);
+      });
+      const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "estacao-meteorologica.csv";
+      a.click();
+    }
+
+    function drawChart() {
+      const w = canvas.width;
+      const h = canvas.height;
+      const padL = 44, padR = 44, padT = 18, padB = 28;
+      const pw = w - padL - padR;
+      const ph = h - padT - padB;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Grade horizontal
+      ctx.strokeStyle = "rgba(127, 149, 184, 0.14)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (ph * i) / 4;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+
+        // Eixo esquerdo Temp (10°C .. 45°C) | Eixo direito Umidade (0% .. 100%)
+        const tLbl = (45 - (35 * i) / 4).toFixed(0) + "°";
+        const hLbl = (100 - 25 * i) + "%";
+        ctx.fillStyle = "#ff8c38";
+        ctx.font = "11px sans-serif";
+        ctx.fillText(tLbl, 8, y + 4);
+        ctx.fillStyle = "#2ec4ff";
+        ctx.fillText(hLbl, w - padR + 8, y + 4);
+      }
+
+      if (history.length < 1) return;
+
+      const stepX = pw / Math.max(1, MAX_POINTS - 1);
+      const startIdx = Math.max(0, history.length - MAX_POINTS);
+      const slice = history.slice(startIdx);
+
+      // Barras suaves de Presenca PIR no fundo
+      slice.forEach((pt, i) => {
+        if (pt.pir) {
+          const x = padL + i * stepX;
+          ctx.fillStyle = "rgba(25, 230, 140, 0.13)";
+          ctx.fillRect(x - 2, padT, Math.max(4, stepX), ph);
+        }
+      });
+
+      // Curva de Umidade (0..100%)
+      ctx.strokeStyle = "#2ec4ff";
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      let started = false;
+      slice.forEach((pt, i) => {
+        if (pt.hum == null) return;
+        const x = padL + i * stepX;
+        const y = padT + ph * (1 - Math.max(0, Math.min(100, pt.hum)) / 100);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Curva de Temperatura (10..45 °C)
+      ctx.strokeStyle = "#ff8c38";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      started = false;
+      slice.forEach((pt, i) => {
+        if (pt.temp == null) return;
+        const x = padL + i * stepX;
+        const norm = (Math.max(10, Math.min(45, pt.temp)) - 10) / 35;
+        const y = padT + ph * (1 - norm);
+        if (!started) { ctx.moveTo(x, y); started = true; }
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Horarios no eixo X
+      ctx.fillStyle = "#7f95b8";
+      ctx.font = "11px monospace";
+      for (let i = 0; i < slice.length; i += Math.max(18, Math.floor(slice.length / 5))) {
+        const x = padL + i * stepX;
+        ctx.fillText(slice[i].timeStr, x - 20, h - 7);
+      }
+    }
+
+    function connectStream() {
+      const es = new EventSource("/api/stream");
+      es.onmessage = (ev) => {
+        const d = JSON.parse(ev.data);
+        const connBadge = document.getElementById("connBadge");
+        if (!d.connected) {
+          connBadge.textContent = "AGUARDANDO ARDUINO USB...";
+          connBadge.className = "pill offline";
+          return;
+        }
+        connBadge.textContent = `ONLINE (${d.port})`;
+        connBadge.className = "pill online";
+
+        // Status DHT11
+        const dhtBadge = document.getElementById("dhtBadge");
+        const dhtWarn = document.getElementById("dhtWarn");
+        if (d.status === "OK") {
+          dhtBadge.textContent = "DHT11: LEITURA OK";
+          dhtBadge.className = "pill online";
+          dhtWarn.style.display = "none";
+        } else {
+          dhtBadge.textContent = `DHT11: ${d.status}`;
+          dhtBadge.className = "pill offline";
+          dhtWarn.style.display = "block";
+        }
+
+        if (d.temp != null && d.hum != null) {
+          if (minTemp === null || d.temp < minTemp) minTemp = d.temp;
+          if (maxTemp === null || d.temp > maxTemp) maxTemp = d.temp;
+
+          document.getElementById("valTemp").textContent = d.temp.toFixed(1);
+          document.getElementById("subTemp").textContent = `Mín: ${minTemp.toFixed(1)}°C  •  Máx: ${maxTemp.toFixed(1)}°C`;
+          document.getElementById("barTemp").style.width = `${Math.min(100, Math.max(5, ((d.temp - 10) / 35) * 100))}%`;
+
+          document.getElementById("valHum").textContent = d.hum.toFixed(0);
+          document.getElementById("subDew").textContent = `Ponto de Orvalho: ${(d.dew ?? 0).toFixed(1)} °C`;
+          document.getElementById("barHum").style.width = `${Math.min(100, Math.max(0, d.hum))}%`;
+
+          document.getElementById("valHeat").textContent = (d.heat ?? d.temp).toFixed(1);
+          document.getElementById("subComfort").textContent = classifyComfort(d.temp, d.hum);
+          document.getElementById("barHeat").style.width = `${Math.min(100, Math.max(5, (((d.heat ?? d.temp) - 10) / 35) * 100))}%`;
+        }
+
+        // Sensor PIR
+        const pirEl = document.getElementById("valPir");
+        if (d.pir) {
+          pirEl.textContent = "PRESENÇA ATIVA";
+          pirEl.style.color = "var(--pir)";
+          document.getElementById("barPir").style.width = "100%";
+        } else {
+          pirEl.textContent = "SEM MOVIMENTO";
+          pirEl.style.color = "var(--muted)";
+          document.getElementById("barPir").style.width = "8%";
+        }
+        const idleTxt = d.idleSec >= 999 ? "nenhum ainda" : `${d.idleSec}s`;
+        document.getElementById("subPir").textContent = `Movimentos: ${d.motions}  •  Ocioso: ${idleTxt}`;
+
+        if (lastPir !== null && d.pir !== lastPir) {
+          addLog(d.pir ? "👤 Movimento detectado pelo sensor PIR!" : "Ambiente ficou sem movimento");
+        }
+        lastPir = d.pir;
+
+        // Modo Eco-Tela (escurece apos 20s sem presenca e acende na hora com movimento!)
+        if (ecoEnabled) {
+          document.body.classList.toggle("eco-dim", !d.pir && d.idleSec >= 20);
+        }
+
+        // Modo Sentinela / Alarme
+        sentryArmed = d.armed;
+        document.getElementById("btnSentry").classList.toggle("active", sentryArmed);
+        document.getElementById("lblSentry").textContent = sentryArmed ? "ARMADO" : "OFF";
+
+        const alarmBadge = document.getElementById("alarmBadge");
+        if (d.alarm) {
+          alarmBadge.style.display = "inline-block";
+          alarmBadge.className = "pill alarm";
+          const now = performance.now();
+          if (now - lastSirenMs > 450) {
+            lastSirenMs = now;
+            playBeep(1500, 0.18);
+          }
+        } else {
+          alarmBadge.style.display = "none";
+        }
+
+        // Adiciona ponto ao grafico (no maximo 1 ponto por segundo para curva fluida)
+        const nowMs = Date.now();
+        if (history.length === 0 || nowMs - history[history.length - 1].ts >= 1100) {
+          history.push({
+            ts: nowMs,
+            timeStr: new Date().toLocaleTimeString("pt-BR"),
+            temp: d.temp,
+            hum: d.hum,
+            heat: d.heat,
+            dew: d.dew,
+            pir: d.pir
+          });
+          if (history.length > 600) history.shift();
+          drawChart();
+        }
+      };
+    }
+
+    connectStream();
+    drawChart();
+  </script>
+</body>
+</html>
